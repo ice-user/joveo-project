@@ -151,18 +151,21 @@ def adzuna():
         yield router.get(url=SEARCH_URL)
 
 
+def fake_graph(settings, script=None, fallback=None, plan_approval=False):
+    """The real graph with a fake model and a no-wait Adzuna client (mock HTTP with the adzuna fixture)."""
+    client = AdzunaClient(settings.adzuna_app_id, settings.adzuna_app_key, sleep=lambda _: None)
+    llm = LLMClient(FakeChatModel(script=script or Script()), FakeChatModel(script=fallback) if fallback else None)
+    deps = Deps(settings=settings, llm=llm, search_tool=make_search_tool(client, settings), now=lambda: NOW)
+    return build_graph(deps, plan_approval=plan_approval)
+
+
 @pytest.fixture
 def run(settings):
     """Run the graph with a fake model. Returns (result, graph, config)."""
 
     def _run(script=None, request="Data Analyst, Bangalore", custom_settings=None, plan_approval=False,
              fallback=None):
-        active = custom_settings or settings
-        script = script or Script()
-        client = AdzunaClient(active.adzuna_app_id, active.adzuna_app_key, sleep=lambda _: None)
-        llm = LLMClient(FakeChatModel(script=script), FakeChatModel(script=fallback) if fallback else None)
-        deps = Deps(settings=active, llm=llm, search_tool=make_search_tool(client, active), now=lambda: NOW)
-        graph = build_graph(deps, plan_approval=plan_approval)
+        graph = fake_graph(custom_settings or settings, script, fallback, plan_approval)
         config = run_config(uuid.uuid4().hex)
         return graph.invoke({"raw_request": request}, config), graph, config
 
