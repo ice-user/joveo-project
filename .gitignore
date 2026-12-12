@@ -1,0 +1,12 @@
+.env
+*.pdf
+.venv/
+__pycache__/
+*.pyc
+*.sqlite
+.streamlit/secrets.toml
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+runs/

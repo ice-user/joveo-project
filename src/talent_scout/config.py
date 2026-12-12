@@ -1,0 +1,87 @@
+"""Loads .env into a frozen Settings object. The only place keys are read from."""
+
+import os
+from dataclasses import dataclass, field
+
+from dotenv import load_dotenv
+
+# Countries the Adzuna search endpoint covers, with the currency its salaries use.
+COUNTRY_CURRENCY = {
+    "at": "EUR", "au": "AUD", "be": "EUR", "br": "BRL", "ca": "CAD", "ch": "CHF",
+    "de": "EUR", "es": "EUR", "fr": "EUR", "gb": "GBP", "in": "INR", "it": "EUR",
+    "mx": "MXN", "nl": "EUR", "nz": "NZD", "pl": "PLN", "sg": "SGD", "us": "USD",
+    "za": "ZAR",
+}
+
+_KEY_NAMES = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "google": "GOOGLE_API_KEY"}
+
+
+class ConfigError(RuntimeError):
+    """Raised when a required setting is missing or invalid."""
+
+
+@dataclass(frozen=True)
+class Settings:
+    """All runtime settings. Secrets are excluded from repr so they cannot be printed by accident."""
+
+    adzuna_app_id: str = field(default="", repr=False)
+    adzuna_app_key: str = field(default="", repr=False)
+    llm_api_key: str = field(default="", repr=False)
+    llm_provider: str = "anthropic"
+    llm_model: str = "claude-sonnet-5-5"
+    llm_fallback_model: str = "claude-haiku-5-5"
+    llm_temperature: float | None = None
+    target_postings: int = 100
+    min_postings: int = 25
+    max_broaden_retries: int = 2
+    max_api_calls: int = 12
+    debug: bool = False
+
+
+def _int(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0, int(raw))
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a whole number") from exc
+
+
+def load_settings(require_keys: bool = True) -> Settings:
+    """Read .env and the environment. With require_keys, fail early if a key is missing."""
+    load_dotenv()
+    provider = os.getenv("LLM_PROVIDER", "anthropic").split("#")[0].strip().lower() or "anthropic"
+    if provider not in _KEY_NAMES:
+        raise ConfigError("LLM_PROVIDER must be anthropic, openai or google")
+
+    is_anthropic = provider == "anthropic"
+    model = os.getenv("LLM_MODEL", "").strip() or ("claude-sonnet-5-5" if is_anthropic else "")
+    fallback = os.getenv("LLM_FALLBACK_MODEL", "").strip() or ("claude-haiku-5-5" if is_anthropic else "")
+    temperature = os.getenv("LLM_TEMPERATURE", "").strip()
+
+    settings = Settings(
+        adzuna_app_id=os.getenv("ADZUNA_APP_ID", "").strip(),
+        adzuna_app_key=os.getenv("ADZUNA_APP_KEY", "").strip(),
+        llm_api_key=os.getenv(_KEY_NAMES[provider], "").strip(),
+        llm_provider=provider,
+        llm_model=model,
+        llm_fallback_model=fallback,
+        llm_temperature=float(temperature) if temperature else None,
+        target_postings=_int("TARGET_POSTINGS", 100),
+        min_postings=_int("MIN_POSTINGS", 25),
+        max_broaden_retries=_int("MAX_BROADEN_RETRIES", 2),
+        max_api_calls=_int("MAX_API_CALLS_PER_RUN", 12),
+        debug=os.getenv("DEBUG", "").strip() == "1",
+    )
+    if require_keys:
+        required = {
+            "ADZUNA_APP_ID": settings.adzuna_app_id,
+            "ADZUNA_APP_KEY": settings.adzuna_app_key,
+            _KEY_NAMES[provider]: settings.llm_api_key,
+            "LLM_MODEL": settings.llm_model,
+        }
+        missing = [name for name, value in required.items() if not value]
+        if missing:
+            raise ConfigError(f"Missing settings: {', '.join(missing)}. Copy .env.example to .env and fill them in.")
+    return settings
