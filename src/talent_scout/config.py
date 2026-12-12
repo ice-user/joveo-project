@@ -24,8 +24,8 @@ class ConfigError(RuntimeError):
 class Settings:
     """All runtime settings. Secrets are excluded from repr so they cannot be printed by accident."""
 
-    adzuna_app_id: str = field(default="", repr=False)
-    adzuna_app_key: str = field(default="", repr=False)
+    adzuna_id: str = field(default="", repr=False)
+    adzuna_key: str = field(default="", repr=False)
     llm_api_key: str = field(default="", repr=False)
     llm_provider: str = "anthropic"
     llm_model: str = "claude-sonnet-5-5"
@@ -65,8 +65,8 @@ def load_settings(require_keys: bool = True) -> Settings:
         raise ConfigError("LLM_TEMPERATURE must be a number or empty") from exc
 
     settings = Settings(
-        adzuna_app_id=os.getenv("ADZUNA_APP_ID", "").strip(),
-        adzuna_app_key=os.getenv("ADZUNA_APP_KEY", "").strip(),
+        adzuna_id=os.getenv("ADZUNA_APP_ID", "").strip(),
+        adzuna_key=os.getenv("ADZUNA_APP_KEY", "").strip(),
         llm_api_key=os.getenv(_KEY_NAMES[provider], "").strip(),
         llm_provider=provider,
         llm_model=model,
@@ -80,8 +80,8 @@ def load_settings(require_keys: bool = True) -> Settings:
     )
     if require_keys:
         required = {
-            "ADZUNA_APP_ID": settings.adzuna_app_id,
-            "ADZUNA_APP_KEY": settings.adzuna_app_key,
+            "ADZUNA_APP_ID": settings.adzuna_id,
+            "ADZUNA_APP_KEY": settings.adzuna_key,
             _KEY_NAMES[provider]: settings.llm_api_key,
             "LLM_MODEL": settings.llm_model,
         }

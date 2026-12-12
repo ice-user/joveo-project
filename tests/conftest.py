@@ -142,7 +142,7 @@ def page_of(jobs, per_page=50):
 
 @pytest.fixture
 def settings():
-    return Settings(adzuna_app_id="test-id-123", adzuna_app_key="test-secret-456", llm_api_key="test")
+    return Settings(adzuna_id="test-id-123", adzuna_key="test-secret-456", llm_api_key="test")
 
 
 @pytest.fixture
@@ -153,7 +153,7 @@ def adzuna():
 
 def fake_graph(settings, script=None, fallback=None, plan_approval=False):
     """The real graph with a fake model and a no-wait Adzuna client (mock HTTP with the adzuna fixture)."""
-    client = AdzunaClient(settings.adzuna_app_id, settings.adzuna_app_key, sleep=lambda _: None)
+    client = AdzunaClient(settings.adzuna_id, settings.adzuna_key, sleep=lambda _: None)
     llm = LLMClient(FakeChatModel(script=script or Script()), FakeChatModel(script=fallback) if fallback else None)
     deps = Deps(settings=settings, llm=llm, search_tool=make_search_tool(client, settings), now=lambda: NOW)
     return build_graph(deps, plan_approval=plan_approval)

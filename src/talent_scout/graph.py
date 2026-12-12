@@ -99,7 +99,7 @@ def build_graph(deps: Deps, *, plan_approval: bool = False, checkpointer=None, s
 
 def build_app(settings: Settings, *, plan_approval: bool = False):
     """The graph wired to the real model and the real Adzuna client."""
-    client = AdzunaClient(settings.adzuna_app_id, settings.adzuna_app_key)
+    client = AdzunaClient(settings.adzuna_id, settings.adzuna_key)
     deps = Deps(settings=settings, llm=build_llm_client(settings), search_tool=make_search_tool(client, settings))
     return build_graph(deps, plan_approval=plan_approval)
 
