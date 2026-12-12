@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -48,9 +49,19 @@ def _int(name: str, default: int) -> int:
         raise ConfigError(f"{name} must be a whole number") from exc
 
 
+def _load_env_file() -> None:
+    """Load .env from the folder the app is run in, never one found in a parent folder."""
+    path = Path.cwd() / ".env"
+    if not path.is_file():
+        return
+    # Some Windows editors and PowerShell redirects save UTF-16.
+    utf16 = path.read_bytes()[:2] in (b"\xff\xfe", b"\xfe\xff")
+    load_dotenv(path, encoding="utf-16" if utf16 else "utf-8-sig")
+
+
 def load_settings(require_keys: bool = True) -> Settings:
     """Read .env and the environment. With require_keys, fail early if a key is missing."""
-    load_dotenv()
+    _load_env_file()
     provider = os.getenv("LLM_PROVIDER", "anthropic").split("#")[0].strip().lower() or "anthropic"
     if provider not in _KEY_NAMES:
         raise ConfigError("LLM_PROVIDER must be anthropic, openai or google")

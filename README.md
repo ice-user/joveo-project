@@ -50,7 +50,7 @@ Copy-Item .env.example .env
 
 On macOS or Linux use `source .venv/bin/activate` and `cp`.
 
-Then fill in `.env`:
+Then fill in `.env` (the app reads only the one in the folder you run it from):
 
 - `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`: free account at [developer.adzuna.com](https://developer.adzuna.com).
   Check your account's rate limits.
