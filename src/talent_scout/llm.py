@@ -81,7 +81,7 @@ class LLMClient:
         try:
             result = runnable.invoke(messages)
         except Exception as exc:  # provider SDKs raise many types; all mean "no usable answer"
-            status = getattr(exc, "status_code", None)
+            status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
             if status in (401, 403, 404):
                 # A setup mistake: degrading quietly would only produce confusing output.
                 raise ConfigError(

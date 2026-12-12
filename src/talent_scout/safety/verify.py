@@ -33,7 +33,12 @@ def verify_skills(skills: list[str], posting: dict, book: SkillBook) -> tuple[li
     return list(kept.values()), dropped
 
 
-def allowed_numbers(stats: MarketStats, broaden_attempts: int, max_broaden: int) -> set[float]:
+def allowed_numbers(
+    stats: MarketStats,
+    broaden_attempts: int,
+    max_broaden: int,
+    extra_numbers: tuple[int | float, ...] = (),
+) -> set[float]:
     """Every figure the prose may legitimately quote."""
     pay = stats.pay
     values: list[float] = [
@@ -42,6 +47,7 @@ def allowed_numbers(stats: MarketStats, broaden_attempts: int, max_broaden: int)
         len(stats.top_employers), len(stats.skills),
         # fixed labels used in recency buckets, percentiles and date ranges
         3, 6, 7, 8, 10, 14, 25, 30, 31, 50, 60, 61, 75,
+        *extra_numbers,
     ]
     values += list(stats.recency.values())
     values += [e.count for e in stats.top_employers]
@@ -56,7 +62,8 @@ def allowed_numbers(stats: MarketStats, broaden_attempts: int, max_broaden: int)
 def unsupported_numbers(text: str, allowed: set[float], names: list[str]) -> list[str]:
     """Return the figures in the text that match no computed value (allowing for rounding)."""
     for name in sorted((n for n in names if n), key=len, reverse=True):
-        text = re.sub(re.escape(name), " ", text, flags=re.IGNORECASE)
+        pattern = rf"(?<![A-Za-z0-9+#]){re.escape(name)}(?![A-Za-z0-9+#])"
+        text = re.sub(pattern, " ", text, flags=re.IGNORECASE)
     # "12-18 lakh" means both ends are in lakh.
     text = _RANGE.sub(r"\1 \3 to \2 \3", text)
     bad = []
@@ -85,10 +92,13 @@ def draft_errors(
     role: str,
     location: str,
     max_broaden: int,
+    max_days_old: int | None = None,
+    year: int | None = None,
 ) -> list[str]:
     """Problems that make a model's prose unacceptable. An empty list means it can be used."""
     errors = []
-    allowed = allowed_numbers(stats, stats.broaden_attempts, max_broaden)
+    extra = tuple(v for v in (max_days_old, year) if v is not None)
+    allowed = allowed_numbers(stats, stats.broaden_attempts, max_broaden, extra_numbers=extra)
     names = [role, location] + [e.name for e in stats.top_employers] + [s.skill for s in stats.skills]
     prose = [draft.summary, draft.job_title, draft.outlook_reason] + [i.statement for i in draft.insights]
 

@@ -77,13 +77,15 @@ def make_assess_request(deps: Deps):
             update["role"] = role = clean_text(state.get("raw_request"), 120) or "Software Engineer"
             assumptions.append(f"The role stayed unclear: searched for '{role}'.")
         if not country and not location:
-            update["country"], update["currency"] = "us", "USD"
+            country = "us"
+            update["country"], update["currency"] = country, "USD"
             update["location"] = location = "United States"
             assumptions.append("No location was given: searched the whole United States.")
         elif not country:
             assumptions.append(f"'{location}' is not in a country Adzuna covers, so no postings were searched.")
         if country or not assumptions:
-            assumptions.append(f"Proceeded with a default after two rounds of questions: '{role}' in {location}.")
+            place = location or country.upper()
+            assumptions.append(f"Proceeded with a default after two rounds of questions: '{role}' in {place}.")
         return {**update, "is_clear": True, "pending_questions": [], "assumptions": assumptions}
 
     return assess_request

@@ -126,7 +126,7 @@ def skill_counts(results: list[BatchResult]) -> tuple[list[SkillCount], int]:
     ranked = sorted(holders.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:TOP_SKILLS]
     skills = [
         SkillCount(
-            skill=names[key], count=len(ids), share=round(len(ids) / analysed, 3),
+            skill=names[key], count=len(ids), share=round(len(ids) / analysed, 3) if analysed else 0.0,
             evidence_ids=sorted(ids)[:EVIDENCE_SAMPLE],
         )
         for key, ids in ranked

@@ -18,7 +18,7 @@ from . import Deps
 
 def split_request(raw: str) -> tuple[str, str]:
     """Plain fallback when the model is unavailable: "Role, Place" or "Role in Place"."""
-    parts = re.split(r",|\s+in\s+", raw, maxsplit=1)
+    parts = re.split(r",|\s+in\s+", raw, maxsplit=1, flags=re.IGNORECASE)
     return parts[0].strip(), parts[1].strip() if len(parts) > 1 else ""
 
 

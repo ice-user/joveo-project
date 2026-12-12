@@ -105,7 +105,7 @@ def make_collect_postings(deps: Deps):
         Why: full postings go from the tool to state without passing through any model's context.
         """
         plan = state["search_plan"]
-        known = {p["id"] for p in state.get("postings", [])}
+        before = list(state.get("postings", []))
         found, errors, queried = [], [], []
         received = dropped = 0
         for artifact in round_artifacts(state):
@@ -118,7 +118,8 @@ def make_collect_postings(deps: Deps):
                     found.append(posting)
                 else:
                     dropped += 1
-        flagged = [p["id"] for p in merge_postings([], found) if p["flagged"] and p["id"] not in known]
+        new_unique = merge_postings(before, found)[len(before):]
+        flagged = [p["id"] for p in new_unique if p["flagged"]]
         return {
             "postings": found,
             "raw_fetched": received,

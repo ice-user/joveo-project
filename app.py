@@ -3,6 +3,7 @@
 import uuid
 
 import streamlit as st
+from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 
 from talent_scout.config import ConfigError, load_settings
@@ -11,10 +12,12 @@ from talent_scout.safety.sanitize import escape_markdown
 
 
 def _graph(plan_approval: bool):
-    """Keep one graph per session: its in-memory checkpointer holds the paused run."""
+    """Keep one graph per mode, sharing one preference store across both."""
+    if "store" not in st.session_state:
+        st.session_state.store = InMemoryStore()
     key = f"graph_{plan_approval}"
     if key not in st.session_state:
-        st.session_state[key] = build_app(load_settings(), plan_approval=plan_approval)
+        st.session_state[key] = build_app(load_settings(), plan_approval=plan_approval, store=st.session_state.store)
     return st.session_state[key]
 
 

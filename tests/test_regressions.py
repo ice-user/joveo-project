@@ -55,3 +55,9 @@ def test_everyday_wording_is_not_treated_as_an_invented_figure():
     assert not unsupported_numbers("The top 5 skills, at INR 12-18 lakh, or 12 LPA.", {12.0, *allowed, 18.0}, [])
     assert not unsupported_numbers("Pay is 12 LPA.", allowed, [])
     assert unsupported_numbers("Pay is 25 LPA.", allowed, []) == ["25 LPA"]
+
+
+def test_single_letter_skill_does_not_break_crore_scale():
+    allowed = {120_000_000.0}
+    assert not unsupported_numbers("Median pay is INR 12 crore for R roles.", allowed, ["R"])
+    assert unsupported_numbers("Median pay is INR 25 crore for R roles.", allowed, ["R"]) == ["25 crore"]

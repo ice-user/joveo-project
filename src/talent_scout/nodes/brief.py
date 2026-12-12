@@ -63,6 +63,8 @@ def to_insight(draft: InsightDraft, stats: MarketStats) -> Insight:
     ceiling = rule_confidence(draft.dimension, n, consistent=consistent)
     if draft.dimension == "compensation" and not stats.pay.sufficient:
         ceiling = "Low"
+    if draft.dimension == "skills" and not stats.skills:
+        ceiling = "Low"
     confidence = min(draft.confidence, ceiling, key=_RANK.__getitem__)
     return Insight(
         statement=clean_text(draft.statement, 500), dimension=draft.dimension, confidence=confidence,
@@ -100,7 +102,15 @@ def template_draft(role: str, location: str, stats: MarketStats, rating: str) ->
     return MarketBriefDraft(summary=summary, job_title=role, insights=insights, outlook_reason=reason)
 
 
-def draft_prose(deps: Deps, role: str, location: str, stats: MarketStats, rating: str) -> tuple[MarketBriefDraft, bool]:
+def draft_prose(
+    deps: Deps,
+    role: str,
+    location: str,
+    stats: MarketStats,
+    rating: str,
+    *,
+    max_days_old: int | None = None,
+) -> tuple[MarketBriefDraft, bool]:
     """Ask the model for prose, retry once with the errors, else use the template.
 
     Returns (draft, used_template). The prompt holds statistics only, never raw postings.
@@ -119,7 +129,8 @@ def draft_prose(deps: Deps, role: str, location: str, stats: MarketStats, rating
         except LLMError:
             break
         errors = draft_errors(draft, stats, rating=rating, role=role, location=location,
-                              max_broaden=deps.settings.max_broaden_retries)
+                              max_broaden=deps.settings.max_broaden_retries,
+                              max_days_old=max_days_old, year=deps.now().year)
         if not errors:
             return draft, False
         messages = [*messages, HumanMessage(prompts.RETRY_NOTE.format(errors="\n".join(errors)))]
@@ -200,7 +211,9 @@ def make_write_brief(deps: Deps):
         if stats.total_postings == 0:
             draft, used_template = template_draft(role, location, stats, rating), True
         else:
-            draft, used_template = draft_prose(deps, role, location, stats, rating)
+            plan = state.get("search_plan")
+            days = plan.max_days_old if plan else None
+            draft, used_template = draft_prose(deps, role, location, stats, rating, max_days_old=days)
         brief = assemble(deps, state, draft, rating, used_template)
         if brief_errors(brief, stats, {p["id"] for p in state.get("postings", [])}):
             brief = assemble(deps, state, template_draft(role, location, stats, rating), rating, True)
@@ -220,8 +233,9 @@ def markdown_for(brief: MarketBrief) -> str:
     band = (f"{recs.salary_band.currency} {_money(recs.salary_band.minimum)} to "
             f"{_money(recs.salary_band.maximum)} a year" if recs.salary_band else "Insufficient data")
 
+    heading = f"{esc(brief.role)}, {esc(brief.location)}" if brief.location else esc(brief.role)
     lines = [
-        f"# Talent market brief: {esc(brief.role)}, {esc(brief.location)}",
+        f"# Talent market brief: {heading}",
         "",
         f"Generated {brief.generated_at:%Y-%m-%d %H:%M} UTC",
         "",

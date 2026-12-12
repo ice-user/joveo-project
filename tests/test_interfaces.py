@@ -45,7 +45,7 @@ def test_streamlit_shows_questions_then_brief(monkeypatch, settings, adzuna):
     adzuna.mock(side_effect=page_of([job(i, "Software Engineer") for i in range(40)]))
     monkeypatch.setattr(talent_scout.config, "load_settings", lambda: settings)
     monkeypatch.setattr(talent_scout.graph, "build_app",
-                        lambda s, plan_approval=False: fake_graph(s, _vague()))
+                        lambda s, plan_approval=False, store=None: fake_graph(s, _vague()))
 
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
     app.text_input[0].input("Engineer, Texas")
