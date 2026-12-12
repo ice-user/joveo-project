@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
-from .config import Settings
+from .config import ConfigError, Settings
 
 log = logging.getLogger("talent_scout.llm")
 
@@ -81,6 +81,13 @@ class LLMClient:
         try:
             result = runnable.invoke(messages)
         except Exception as exc:  # provider SDKs raise many types; all mean "no usable answer"
+            status = getattr(exc, "status_code", None)
+            if status in (401, 403, 404):
+                # A setup mistake: degrading quietly would only produce confusing output.
+                raise ConfigError(
+                    f"The LLM provider rejected the request (HTTP {status}). "
+                    "Check the API key and model name in .env."
+                ) from exc
             log.warning("llm call %s failed: %s", label, type(exc).__name__)
             raise LLMError(f"{label}: {type(exc).__name__}") from exc
         log.info("llm call %s took %.1fs", label, time.monotonic() - started)

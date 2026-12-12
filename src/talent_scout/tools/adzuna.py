@@ -157,7 +157,8 @@ def normalise_posting(raw: dict) -> dict | None:
         "title": title,
         "company": clean_text(company.get("display_name"), MAX_COMPANY),
         "location": clean_text(location.get("display_name"), MAX_COMPANY),
-        "area": [clean_text(a, MAX_COMPANY) for a in location.get("area") or []],
+        "area": [clean_text(a, MAX_COMPANY) for a in location["area"]]
+                if isinstance(location.get("area"), list) else [],
         "created": clean_text(raw.get("created"), 10),
         "description": clean_text(raw.get("description"), MAX_DESCRIPTION),
         "salary_min": _number(raw.get("salary_min")),
@@ -265,7 +266,8 @@ def make_search_tool(client: AdzunaClient, settings: Settings):
             artifact["error"], artifact["message"] = result.error, result.message
             return {"error": result.error}, artifact
 
-        rows = result.data.get("results") or []
+        rows = result.data.get("results")
+        rows = rows if isinstance(rows, list) else []
         postings = [p for p in map(normalise_posting, rows) if p]
         artifact["postings"] = postings
         artifact["received"] = len(rows)

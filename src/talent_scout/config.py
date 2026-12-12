@@ -59,6 +59,10 @@ def load_settings(require_keys: bool = True) -> Settings:
     model = os.getenv("LLM_MODEL", "").strip() or ("claude-sonnet-5-5" if is_anthropic else "")
     fallback = os.getenv("LLM_FALLBACK_MODEL", "").strip() or ("claude-haiku-5-5" if is_anthropic else "")
     temperature = os.getenv("LLM_TEMPERATURE", "").strip()
+    try:
+        temperature = float(temperature) if temperature else None
+    except ValueError as exc:
+        raise ConfigError("LLM_TEMPERATURE must be a number or empty") from exc
 
     settings = Settings(
         adzuna_app_id=os.getenv("ADZUNA_APP_ID", "").strip(),
@@ -67,7 +71,7 @@ def load_settings(require_keys: bool = True) -> Settings:
         llm_provider=provider,
         llm_model=model,
         llm_fallback_model=fallback,
-        llm_temperature=float(temperature) if temperature else None,
+        llm_temperature=temperature,
         target_postings=_int("TARGET_POSTINGS", 100),
         min_postings=_int("MIN_POSTINGS", 25),
         max_broaden_retries=_int("MAX_BROADEN_RETRIES", 2),

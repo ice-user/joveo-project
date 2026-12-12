@@ -40,7 +40,8 @@ def make_assess_request(deps: Deps):
             ])
             role = clean_text(result.role, 120) or state.get("role", "")
             location = clean_text(result.location, 100) or state.get("location", "")
-            country = country_code(result.country_code) or state.get("country", "")
+            # A country the model names but Adzuna does not cover must not fall back to the old one.
+            country = country_code(result.country_code) if result.country_code.strip() else state.get("country", "")
             seniority = clean_text(result.seniority, 40) or state.get("seniority")
             work_mode = result.work_mode
             is_clear = result.is_clear

@@ -6,9 +6,12 @@ from ..schemas import MarketBriefDraft, MarketStats
 from ..skills import SkillBook
 
 _NUMBER = re.compile(
-    r"(?<![A-Za-z0-9.])(\d[\d,]*(?:\.\d+)?)\s*(%|(?:k|m|thousand|million|lakhs?|crores?)\b)?", re.IGNORECASE
+    r"(?<![A-Za-z0-9.])(\d[\d,]*(?:\.\d+)?)\s*(%|(?:k|m|thousand|million|lakhs?|lpa|crores?)\b)?", re.IGNORECASE
 )
-_SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "lakh": 1e5, "lakhs": 1e5, "crore": 1e7, "crores": 1e7}
+_SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "lakh": 1e5, "lakhs": 1e5, "lpa": 1e5,
+          "crore": 1e7, "crores": 1e7}
+_RANGE = re.compile(r"(\d[\d,.]*)\s*(?:-|–|to)\s*(\d[\d,.]*)\s*(k|m|thousand|million|lakhs?|lpa|crores?)\b", re.IGNORECASE)
+_SMALL_COUNT = 10  # "the top 5 skills" is wording, not a statistic
 _RATINGS = ("favourable", "competitive", "hard to fill")
 
 
@@ -54,10 +57,14 @@ def unsupported_numbers(text: str, allowed: set[float], names: list[str]) -> lis
     """Return the figures in the text that match no computed value (allowing for rounding)."""
     for name in sorted((n for n in names if n), key=len, reverse=True):
         text = re.sub(re.escape(name), " ", text, flags=re.IGNORECASE)
+    # "12-18 lakh" means both ends are in lakh.
+    text = _RANGE.sub(r"\1 \3 to \2 \3", text)
     bad = []
     for match in _NUMBER.finditer(text):
-        raw, suffix = match.group(1), (match.group(2) or "").lower()
+        raw, suffix = match.group(1).rstrip(","), (match.group(2) or "").lower()
         value = float(raw.replace(",", ""))
+        if not suffix and value <= _SMALL_COUNT and value.is_integer():
+            continue
         scale = _SCALE.get(suffix, 1)
         value *= scale
         decimals = len(raw.split(".")[1]) if "." in raw else 0
@@ -113,7 +120,7 @@ def draft_errors(
 def brief_errors(brief, stats: MarketStats, posting_ids: set[str]) -> list[str]:
     """Final traceability check on the assembled brief."""
     errors = []
-    counts = {stats.total_postings, stats.pay.n} | {s.count for s in stats.skills}
+    counts = {stats.total_postings, stats.analysed_postings, stats.pay.n} | {s.count for s in stats.skills}
     top = {s.skill for s in stats.skills}
     for insight in brief.insights:
         if insight.posting_count not in counts:

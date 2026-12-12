@@ -71,10 +71,14 @@ def main() -> int:
     config = run_config(str(uuid.uuid4()))
     exchange: list[str] = []
 
-    result = graph.invoke({"raw_request": request}, config)
-    while "__interrupt__" in result:
-        payload = result["__interrupt__"][0].value
-        result = graph.invoke(Command(resume=_resume_value(payload, exchange)), config)
+    try:
+        result = graph.invoke({"raw_request": request}, config)
+        while "__interrupt__" in result:
+            payload = result["__interrupt__"][0].value
+            result = graph.invoke(Command(resume=_resume_value(payload, exchange)), config)
+    except ConfigError as exc:
+        print(exc, file=sys.stderr)
+        return 2
 
     slug = re.sub(r"[^a-z0-9]+", "_", request.lower()).strip("_")[:60] or "brief"
     out_dir = args.out or Path("runs") / slug
