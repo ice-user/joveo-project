@@ -71,7 +71,7 @@ class LLMClient:
         """One tool-calling turn, with the fallback model if the primary fails."""
         runnable = self.primary.bind_tools(tools).with_retry(stop_after_attempt=2, wait_exponential_jitter=False)
         if self.fallback is not None:
-            runnable = runnable.with_fallbacks([self.fallback.bind_tools(tools)])
+            runnable = runnable.with_fallbacks([self.fallback.bind_tools(tools).with_retry(stop_after_attempt=2, wait_exponential_jitter=False)])
         return self._invoke(runnable, messages, "tool_call")
 
     def _invoke(self, runnable, messages, label):

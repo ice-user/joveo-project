@@ -23,6 +23,7 @@ def _graph(plan_approval: bool):
 
 def _advance(payload) -> None:
     """Start or resume the current run and remember the result."""
+    st.session_state.result = None  # a stale brief from an earlier run must not flash up again
     graph = _graph(st.session_state.plan_approval)
     with st.spinner("Working..."):
         try:
@@ -92,6 +93,8 @@ def main() -> None:
             _show_plan(payload["plan"])
         else:
             _show_questions(payload["questions"])
+        return
+    if "brief" not in result or "brief_markdown" not in result:
         return
     st.download_button("Download JSON", result["brief"].model_dump_json(indent=2), "brief.json", "application/json")
     st.download_button("Download Markdown", result["brief_markdown"], "brief.md", "text/markdown")

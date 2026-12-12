@@ -6,6 +6,7 @@
     collect_postings -> fan_out -> analyse_batch (xN) -> compute_stats -> write_brief -> render_markdown
 """
 
+import threading
 from functools import partial
 
 from langchain_core.messages import AIMessage
@@ -31,6 +32,23 @@ from .tools.adzuna import AdzunaClient, make_search_tool
 
 # Pydantic types kept in state. The checkpointer only restores types on this list.
 STATE_TYPES = [schemas.SearchPlan, schemas.BatchResult, schemas.MarketStats, schemas.MarketBrief]
+
+# One checkpointer per store, created once: rebuilding a graph with the same store
+# (as app.py does for its two modes) must not orphan threads paused in the old graph.
+_CHECKPOINTERS: dict[int, tuple[object, InMemorySaver]] = {}
+_CHECKPOINTER_LOCK = threading.Lock()
+
+
+def _shared_checkpointer(store) -> InMemorySaver:
+    key = id(store) if store is not None else 0
+    with _CHECKPOINTER_LOCK:
+        cached = _CHECKPOINTERS.get(key)
+        if cached is not None and cached[0] is store:
+            return cached[1]
+        allowed = [(t.__module__, t.__name__) for t in STATE_TYPES]
+        saver = InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=allowed))
+        _CHECKPOINTERS[key] = (store, saver)
+        return saver
 
 
 def route_after_assess(state: ScoutState) -> str:
@@ -68,13 +86,14 @@ def build_graph(deps: Deps, *, plan_approval: bool = False, checkpointer=None, s
     graph.add_node("compute_stats", make_compute_stats(deps))
     graph.add_node("write_brief", make_write_brief(deps))
     graph.add_node("render_markdown", render_markdown)
+    if plan_approval:
+        graph.add_node("approve_plan", approve_plan)
 
     graph.add_edge(START, "intake")
     graph.add_edge("intake", "assess_request")
     graph.add_conditional_edges("assess_request", route_after_assess, ["ask_user", "plan_search"])
     graph.add_edge("ask_user", "assess_request")
     if plan_approval:
-        graph.add_node("approve_plan", approve_plan)
         graph.add_edge("plan_search", "approve_plan")
         graph.add_edge("approve_plan", "fetch_agent")
     else:
@@ -92,16 +111,15 @@ def build_graph(deps: Deps, *, plan_approval: bool = False, checkpointer=None, s
     graph.add_edge("render_markdown", END)
 
     if checkpointer is None:
-        allowed = [(t.__module__, t.__name__) for t in STATE_TYPES]
-        checkpointer = InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=allowed))
+        checkpointer = _shared_checkpointer(store)
     return graph.compile(checkpointer=checkpointer, store=store if store is not None else InMemoryStore())
 
 
-def build_app(settings: Settings, *, plan_approval: bool = False, store=None):
+def build_app(settings: Settings, *, plan_approval: bool = False, store=None, checkpointer=None):
     """The graph wired to the real model and the real Adzuna client."""
     client = AdzunaClient(settings.adzuna_id, settings.adzuna_key)
     deps = Deps(settings=settings, llm=build_llm_client(settings), search_tool=make_search_tool(client, settings))
-    return build_graph(deps, plan_approval=plan_approval, store=store)
+    return build_graph(deps, plan_approval=plan_approval, store=store, checkpointer=checkpointer)
 
 
 def run_config(thread_id: str, user_id: str = "local") -> dict:

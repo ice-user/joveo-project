@@ -1,5 +1,6 @@
 """Loads .env into a frozen Settings object. The only place keys are read from."""
 
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,14 +40,17 @@ class Settings:
     debug: bool = False
 
 
-def _int(name: str, default: int) -> int:
+def _int(name: str, default: int, minimum: int = 0) -> int:
     raw = os.getenv(name, "").strip()
     if not raw:
         return default
     try:
-        return max(0, int(raw))
+        value = int(raw)
     except ValueError as exc:
         raise ConfigError(f"{name} must be a whole number") from exc
+    if value < minimum:
+        raise ConfigError(f"{name} must be at least {minimum}")
+    return value
 
 
 def _load_env_file() -> None:
@@ -73,7 +77,9 @@ def load_settings(require_keys: bool = True) -> Settings:
     try:
         temperature = float(temperature) if temperature else None
     except ValueError as exc:
-        raise ConfigError("LLM_TEMPERATURE must be a number or empty") from exc
+        raise ConfigError("LLM_TEMPERATURE must be a number between 0 and 2 or empty") from exc
+    if temperature is not None and (not math.isfinite(temperature) or not 0.0 <= temperature <= 2.0):
+        raise ConfigError("LLM_TEMPERATURE must be between 0 and 2 or empty")
 
     settings = Settings(
         adzuna_id=os.getenv("ADZUNA_APP_ID", "").strip(),
@@ -83,12 +89,25 @@ def load_settings(require_keys: bool = True) -> Settings:
         llm_model=model,
         llm_fallback_model=fallback,
         llm_temperature=temperature,
-        target_postings=_int("TARGET_POSTINGS", 100),
-        min_postings=_int("MIN_POSTINGS", 25),
-        max_broaden_retries=_int("MAX_BROADEN_RETRIES", 2),
-        max_api_calls=_int("MAX_API_CALLS_PER_RUN", 12),
+        target_postings=_int("TARGET_POSTINGS", 100, minimum=1),
+        min_postings=_int("MIN_POSTINGS", 25, minimum=1),
+        max_broaden_retries=_int("MAX_BROADEN_RETRIES", 2, minimum=0),
+        max_api_calls=_int("MAX_API_CALLS_PER_RUN", 12, minimum=1),
         debug=os.getenv("DEBUG", "").strip() == "1",
     )
+    if settings.min_postings > settings.target_postings:
+        raise ConfigError(
+            f"MIN_POSTINGS ({settings.min_postings}) must not exceed TARGET_POSTINGS ({settings.target_postings})"
+        )
+    # Lazy import: tools.adzuna imports this module, so it cannot be imported at top level.
+    from .tools.adzuna import RESERVED_CALLS_PER_RETRY
+
+    if settings.max_api_calls <= RESERVED_CALLS_PER_RETRY * settings.max_broaden_retries:
+        raise ConfigError(
+            f"MAX_API_CALLS_PER_RUN ({settings.max_api_calls}) must exceed "
+            f"{RESERVED_CALLS_PER_RETRY} x MAX_BROADEN_RETRIES ({settings.max_broaden_retries}): "
+            "every broaden round reserves that many calls, so the first fetch would get a zero allowance."
+        )
     if require_keys:
         required = {
             "ADZUNA_APP_ID": settings.adzuna_id,

@@ -53,6 +53,14 @@ class _Retryable(Exception):
         self.retry_after = retry_after
 
 
+class _ClientError(Exception):
+    """A 4xx other than 429: retrying would only repeat the same mistake."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 @dataclass
 class SearchResult:
     """Outcome of one search. Errors are returned, never raised."""
@@ -91,6 +99,9 @@ class AdzunaClient:
             retry_after = float(header) if header.isdigit() else None
             code = "rate_limited" if status == 429 else "server_error"
             raise _Retryable(code, f"HTTP {status}", retry_after)
+        if 400 <= status < 500:
+            code = "auth_error" if status in (401, 403) else "bad_request"
+            raise _ClientError(code, f"HTTP {status}")
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict):
@@ -120,10 +131,8 @@ class AdzunaClient:
             return SearchResult(data=data, api_calls=attempts)
         except _Retryable as exc:
             return self._failure(exc.code, str(exc), attempts)
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            code = "auth_error" if status in (401, 403) else "bad_request"
-            return self._failure(code, f"HTTP {status}", attempts)
+        except _ClientError as exc:
+            return self._failure(exc.code, str(exc), attempts)
         except ValueError:
             return self._failure("bad_response", "response was not valid JSON", attempts)
 
