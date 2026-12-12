@@ -1,17 +1,50 @@
+<div align="center">
+
 # Talent Market Scout
 
-A human-in-the-loop [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) agent that turns a hiring
-request ("Data Analyst, Bangalore") into an evidence-backed talent market brief:
+**A human-in-the-loop LangGraph agent that turns a hiring request into an evidence-backed talent market brief.**
 
-- **Demand:** relevant postings, how recent they are, who is hiring
-- **Pay:** median and middle 50% in one currency, per year, plus the share of postings that disclose pay
-- **Skills:** the most requested ones, counted once per posting, spelling variants merged
-- **Outlook:** Favourable / Competitive / Hard to fill, with a one-line reason
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-StateGraph%20%2B%20Send-1c3c3c)](https://docs.langchain.com/oss/python/langgraph/overview)
+[![Pydantic v2](https://img.shields.io/badge/Pydantic-v2%20Structured%20Output-e92063)](https://docs.pydantic.dev/)
+[![Streamlit](https://img.shields.io/badge/UI-Streamlit-ff4b4b?logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![Tests](https://img.shields.io/badge/tests-100%20passed%20offline-2ea44f)](#-tests)
 
-The output is `brief.json` (from Pydantic models) and `brief.md`. **Python computes every number from the postings;
-the model only extracts skills and writes prose.** Data comes from the raw Adzuna `/search` endpoint.
+*Demand · Annualised Pay · Canonicalised Skills · Deterministic Hiring Outlook · JSON + Markdown Briefs*
 
-## How it works
+</div>
+
+---
+
+## Live Preview
+
+<div align="center">
+  <img src="docs/assets/hitl-demo.gif" alt="Talent Market Scout CLI human-in-the-loop pause and resume demo" width="840" />
+</div>
+
+> **Core design principle:** **Python computes every number from real Adzuna `/search` postings; the LLM only parses intent, chooses search queries, extracts skills, and writes prose.** Every figure in the final `brief.json` and `brief.md` is verified against computed statistics before output.
+
+---
+
+## What It Produces
+
+| Dimension | What the brief answers |
+|---|---|
+| **Demand & Volume** | Relevant posting count, recency breakdown (`0–7d`, `8–30d`, `31–60d`, `>60d`), 14-day freshness share, and top hiring employers |
+| **Compensation** | Annualised median and middle 50% (P25–P75) in one currency, plus salary disclosure share (Adzuna predicted salaries excluded) |
+| **Skills** | Most-requested skills counted once per posting, verified against posting text, with spelling variants merged (`Postgres` → `PostgreSQL`) |
+| **Hiring Outlook** | Exactly one of **Favourable** / **Competitive** / **Hard to fill**, with a one-line explanation and justified **High / Medium / Low** confidence tags |
+
+---
+
+## Architecture & Graph Flow
+
+<div align="center">
+  <img src="docs/assets/graph-flow.gif" alt="LangGraph execution flow animation" width="860" />
+</div>
+
+<details>
+<summary><strong>View Mermaid Graph & Module Map</strong></summary>
 
 ```mermaid
 flowchart TD
@@ -28,18 +61,23 @@ flowchart TD
     batch --> stats[compute_stats] --> write[write_brief] --> render[render_markdown] --> END([brief])
 ```
 
-| Path | What is in it |
+| Path | Responsibility |
 |---|---|
-| `src/talent_scout/graph.py` | Nodes, edges, the routers, the checkpointer |
-| `src/talent_scout/state.py` | Graph state and reducers |
-| `src/talent_scout/nodes/` | One file per stage; each node says what it reads, writes and why |
-| `src/talent_scout/tools/adzuna.py` | The `search_jobs` tool, HTTP client, retries, call budget |
-| `src/talent_scout/safety/` | Cleaning, delimiting and checking untrusted text |
-| `src/talent_scout/data/skill_aliases.json` | Skill spelling variants. Edit to merge more |
+| `src/talent_scout/graph.py` | `StateGraph`, nodes, conditional routers, `InMemorySaver` checkpointer, `InMemoryStore` |
+| `src/talent_scout/state.py` | Typed `ScoutState` schema and reducers (`merge_postings`, `add_messages`, `operator.add`) |
+| `src/talent_scout/nodes/` | One file per stage (`intake`, `clarify`, `plan`, `fetch`, `analyse`, `stats`, `brief`) |
+| `src/talent_scout/tools/adzuna.py` | `@tool search_jobs` (`content_and_artifact`), HTTP client, retries, redaction, 12-call budget |
+| `src/talent_scout/safety/` | Untrusted text sanitisation, prompt-injection heuristics, and numeric prose verification |
+| `src/talent_scout/data/skill_aliases.json` | Canonical skill alias map (edit to merge additional variants) |
+| `cli.py` & `app.py` | Terminal CLI and Streamlit Web UI, both handling pause & resume on the same `thread_id` |
 
-## Setup
+</details>
 
-Needs Python 3.11 or newer.
+---
+
+## Quickstart & Running the Demo
+
+### 1. Setup (Python 3.11+)
 
 ```powershell
 python -m venv .venv
@@ -48,98 +86,109 @@ pip install -e ".[dev]"
 Copy-Item .env.example .env
 ```
 
-On macOS or Linux use `source .venv/bin/activate` and `cp`.
+*(On macOS/Linux use `source .venv/bin/activate` and `cp .env.example .env`.)*
 
-Then fill in `.env` (the app reads only the one in the folder you run it from):
+### 2. Configure `.env`
 
-- `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`: free account at [developer.adzuna.com](https://developer.adzuna.com).
-  Check your account's rate limits.
-- `ANTHROPIC_API_KEY` from the [Claude Console](https://platform.claude.com). To use another provider set
-  `LLM_PROVIDER=openai` or `google`, the matching key, and `LLM_MODEL` (and clear `LLM_FALLBACK_MODEL` or change it).
+Fill in `.env` in the project root (the app reads only the `.env` in your current working directory):
 
-## Run
+- **`ADZUNA_APP_ID`** & **`ADZUNA_APP_KEY`** — free developer key from [developer.adzuna.com](https://developer.adzuna.com).
+- **`ANTHROPIC_API_KEY`** — from [platform.claude.com](https://platform.claude.com) (default provider).
+  - To use OpenAI or Gemini instead, set `LLM_PROVIDER=openai` or `google`, set the matching API key (`OPENAI_API_KEY` / `GOOGLE_API_KEY`), and update `LLM_MODEL` / `LLM_FALLBACK_MODEL`.
+
+### 3. Run the Agent (CLI or Streamlit Web UI)
 
 ```powershell
+# Clear request — runs straight through with no pause
 python cli.py "Data Analyst" "Bangalore"
-python cli.py "Engineer" "Texas" --approve-plan --out samples/my_run
+
+# Ambiguous request — pauses with 1–3 clarifying questions + optional plan approval
+python cli.py "Engineer" "Texas" --approve-plan --out samples/ambiguous_engineer_texas
+
+# Interactive Web UI (handles both pauses + JSON/Markdown downloads)
 streamlit run app.py
 ```
 
-The CLI saves `brief.json`, `brief.md` and `transcript.md` under `runs/` unless you pass `--out`.
+The CLI saves `brief.json`, `brief.md`, and `transcript.md` under `runs/` (or the path passed to `--out`).
 
-## How pausing and resuming works
+---
 
-`ask_user` calls `interrupt()`. LangGraph saves the state in the checkpointer under the run's `thread_id` and returns
-`__interrupt__` to the caller. The caller resumes with `Command(resume={"answers": [...]})` on the **same**
-`thread_id`, and the answers become the return value of `interrupt()`.
+## Human-in-the-Loop Pause & Resume
 
-LangGraph runs the interrupted node again from the top on resume, so nothing comes before `interrupt()` in that node.
-Questions are generated earlier, in `assess_request`, and stored in state.
+- **`ask_user`** calls `interrupt()`. LangGraph checkpoints state under the run's `thread_id` and returns `__interrupt__` to the caller.
+- The caller resumes on the **same** `thread_id` with `Command(resume={"answers": [...]})`, which becomes the return value of `interrupt()`.
+- Because LangGraph replays the interrupted node from the top on resume, **zero side effects run before `interrupt()`** — questions are generated earlier in `assess_request` and stored in state.
+- Vague answers are re-asked at most once (2 rounds max); after that, the agent chooses a sensible default and logs it under **Assumptions**.
+- **`approve_plan`** (optional via `--approve-plan` or the UI checkbox) adds a second pause so users can edit job titles, location, or date range before spending API calls.
 
-A vague answer is re-asked once. After two rounds the agent picks a default (for "Texas", the whole state) and lists
-it under Assumptions.
+---
 
-## Confidence and outlook rules
+## Confidence, Outlook & Security
 
-Both are decided in code. The model may suggest a confidence tag, but code can only lower it.
+<details>
+<summary><strong>Confidence & Hiring Outlook Rules (Deterministic)</strong></summary>
 
-| Confidence | Rule (n = postings behind the insight) |
+Both confidence ceilings and the hiring outlook rating are decided in Python. The model may suggest a confidence tag, but code can only lower it.
+
+| Confidence | Rule (`n` = postings behind the insight) |
 |---|---|
-| High | n >= 30 and consistent: pay IQR / median <= 0.5; skill in >= 25% of postings |
-| Medium | n 10 to 29, or n >= 30 but not consistent |
-| Low | n < 10, or fewer than 5 salaries for pay |
+| **High** | `n >= 30` and consistent: pay `IQR / median <= 0.5`; skill in `>= 25%` of postings |
+| **Medium** | `10 <= n <= 29`, or `n >= 30` with mixed/spread evidence |
+| **Low** | `n < 10`, `< 5` usable salaries for pay, or `0` skills extracted |
 
-| Outlook | Rule, checked in order |
+| Outlook | Rule (checked in order) |
 |---|---|
-| Hard to fill | Fewer than `MIN_POSTINGS` (25) even after widening the search |
-| Competitive | At least 40% posted in the last 14 days, and the top 3 employers hold under half |
-| Favourable | Everything else |
+| **Hard to fill** | Fewer than `MIN_POSTINGS` (25) even after widening the search |
+| **Competitive** | At least 40% posted in the last 14 days, and top 3 employers hold `< 50%` |
+| **Favourable** | Everything else |
 
-**Pay:** Adzuna's predicted salaries are excluded. The period is detected from the size of the figure, with
-per-currency bands in `nodes/stats.py` (USD: under 200 is hourly, 1,000 to 20,000 monthly, 20,000 up to 2,000,000
-annual). Figures between bands are excluded and counted.
+**Pay normalisation:** Adzuna's predicted salaries are excluded. Pay period is inferred from currency-specific bands in `nodes/stats.py` (USD: `<200` hourly, `1,000–20,000` monthly, `20,000–2,000,000` annual). Figures between bands (e.g. day rates) are excluded and counted.
 
-## Security
+</details>
 
-Job ads are written by anyone, so all posting text is treated as hostile.
+<details>
+<summary><strong>Prompt-Injection & Credential Security</strong></summary>
 
-- Only `fetch_agent` has a tool, and it sees counts and cleaned titles, never descriptions.
-- The host is fixed to `api.adzuna.com`. No URL from a posting is fetched.
-- Posting text is stripped of HTML and invisible characters, length-capped, and sent as JSON with `<` and `>`
-  escaped inside `<postings_data>`, so it cannot close the block.
-- Postings that match injection patterns count towards demand but are never sent to a model, and their employer
-  names are withheld.
-- A skill is kept only if it appears in that posting's text. Figures in the prose must match computed values, or
-  the draft is retried once and then replaced by a template.
-- The rendered Markdown escapes all dynamic text and contains no links or HTML.
-- Keys come only from `.env`, are redacted from errors, and the `httpx` request log (which holds the key in the
-  URL) is silenced. Full prompts are logged only with `DEBUG=1`.
+Job ads are untrusted third-party text, so the pipeline enforces defense in depth:
 
-The pattern list is a heuristic and will not catch every attack. The other layers are there for what it misses.
+- Only `fetch_agent` has a tool (`search_jobs`), and via `content_and_artifact` it sees only counts and cleaned titles — never full descriptions.
+- The API host is hardcoded to `api.adzuna.com`; no URL from a posting is ever fetched.
+- Posting text is stripped of HTML and invisible characters, length-capped, and wrapped as JSON with `<` and `>` escaped inside `<postings_data>`.
+- Postings matching injection heuristics count toward demand but never reach an LLM, and their employer names are withheld.
+- Extracted skills are kept only if they literally appear in that posting's text; figures in prose must match computed stats or the draft is retried once and then replaced by a deterministic template.
+- Rendered Markdown escapes all dynamic text and emits no live links or raw HTML.
+- Keys are excluded from `Settings.__repr__`, redacted from errors, and `httpx`/`httpcore` loggers are silenced.
+
+</details>
+
+<details>
+<summary><strong>Known Limitations</strong></summary>
+
+- Adzuna returns **truncated descriptions**, so skill counts are a lower bound.
+- Each query reads at most 5 pages within a 12-request budget: a **sample**, not the full market.
+- Coverage and salary disclosure vary by country, and only Adzuna-supported countries are covered.
+- **No currency conversion** — pay is reported in the country's native currency.
+- Pay-period bands can misclassify unusual figures; day rates are excluded.
+- The title relevance filter matches title tokens only (so `"Data Entry Clerk"` passes for `"Data Analyst"`).
+- Skills outside `skill_aliases.json` are counted under the ad's wording.
+- Work mode (remote/hybrid) is not filtered because Adzuna has no filter for it.
+- The outlook rubric measures posting volume, freshness, and employer spread — not candidate supply.
+- The checkpointer (`InMemorySaver`) and preference store (`InMemoryStore`) are **in memory**; restarting clears paused runs and saved preferences.
+
+</details>
+
+---
 
 ## Tests
 
 ```powershell
-pytest
+pytest -v
 ```
 
-No network and no keys needed: HTTP is mocked with `respx` and the model is a scripted LangChain fake.
+**100 tests pass completely offline** (no network or API keys required — HTTP is mocked with `respx` and LLM calls use a scripted LangChain fake).
 
-Before pushing, check that no keys were committed. This should print nothing:
+Before pushing, verify zero keys are tracked:
 
 ```powershell
 git grep -nE "app_key=|sk-ant-|ADZUNA_APP_KEY=.+" -- . ':!docs' ':!README.md'
 ```
-
-## Known limitations
-
-- Adzuna returns **truncated descriptions**, so skill counts are a lower bound.
-- Each query reads at most 5 pages within a budget of 12 requests: a **sample**, not the whole market.
-- Coverage and salary disclosure vary a lot by country, and only Adzuna's countries are supported.
-- **No currency conversion.** Pay is in the country's currency.
-- The pay-period bands can misclassify unusual figures. Day rates are excluded.
-- The relevance filter only compares title words, so "Data Entry Clerk" passes for "Data Analyst".
-- Skills outside the alias file are counted under the ad's own spelling, so some variants stay separate.
-- Work mode (remote/hybrid) is not filtered; Adzuna has no filter for it.
-- The outlook rubric uses posting volume, freshness and employer spread. It knows nothing about candidate supply.
-- The checkpointer and preference store are **in memory**: restarting loses paused runs and saved preferences.
